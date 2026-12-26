@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin</title>
+<style>
+*{box-sizing:border-box;font-family:system-ui,sans-serif}
+body{margin:0;padding:16px;background:#14213d;color:#fff}
+main{max-width:440px;margin:20px auto}
+input,button{font-size:16px;padding:12px;border-radius:8px;border:0}
+input{width:100%;margin-bottom:10px}
+button{background:#fca311;color:#14213d;font-weight:700}
+.item{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;color:#14213d;padding:10px;margin-bottom:8px;border-radius:8px;word-break:break-all}
+.bal{font-size:32px;font-weight:700;margin:10px 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<form id="authForm">
+  <h2>Admin login</h2>
+  <input id="email" type="email" placeholder="Email" required>
+  <input id="pass" type="password" placeholder="Password" required>
+  <button>Login</button>
+</form>
+<section id="panel" hidden>
+  <h2>Redeem codes</h2>
+  <form id="addForm"><input id="code" placeholder="Redeem code" required><button>Add code</button></form>
+  <p id="stats"></p>
+  <div id="list"></div>
+  <button id="logout">Logout</button>
+</section>
+<p id="msg" role="status"></p>
+</main>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import { getFirestore, collection, doc, getDoc, getDocs, setDoc, query, where, limit, writeBatch, runTransaction, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+const app = initializeApp({
+  apiKey: "AIzaSyDDrD0iBiKB3Su4zfJpi63_L9hxO0wfKu8",
+  authDomain: "earning-web-1ac74.firebaseapp.com",
+  projectId: "earning-web-1ac74",
+  storageBucket: "earning-web-1ac74.firebasestorage.app",
+  messagingSenderId: "785998217021",
+  appId: "1:785998217021:web:98d3612f5d2cc68af70f54"
+});
+const auth = getAuth(app), db = getFirestore(app);
+const $ = id => document.getElementById(id);
+const say = t => $("msg").textContent = t;
+const item = (text, btn) => {
+  const d = document.createElement("div"); d.className = "item";
+  const s = document.createElement("span"); s.textContent = text; d.append(s);
+  if (btn) d.append(btn);
+  return d;
+};
+let stops = [];
+$("logout").onclick = () => signOut(auth);
+$("authForm").onsubmit = async e => {
+  e.preventDefault(); say("");
+  try { await signInWithEmailAndPassword(auth, $("email").value.trim(), $("pass").value); }
+  catch (err) { say("Login nahi hua: " + err.code); }
+};
+$("addForm").onsubmit = async e => {
+  e.preventDefault(); say("");
+  const code = $("code").value.trim();
+  if (!code) return;
+  try {
+    const dup = await getDocs(query(collection(db, "secrets"), where("code", "==", code)));
+    if (!dup.empty) return say("Ye code pehle se hai.");
+    const ref = doc(collection(db, "codes")), b = writeBatch(db);
+    b.set(ref, { used: false, createdAt: serverTimestamp() });
+    b.set(doc(db, "secrets", ref.id), { code });
+    await b.commit();
+    $("code").value = "";
+  } catch (err) { say("Add nahi hua: " + err.code); }
+};
+async function show(snap) {
+  const rows = await Promise.all(snap.docs.map(async d => {
+    const s = await getDoc(doc(db, "secrets", d.id));
+    const del = document.createElement("button");
+    del.textContent = "Delete";
+    del.onclick = async () => {
+      if (!confirm("Delete karna hai?")) return;
+      const b = writeBatch(db);
+      b.delete(d.ref); b.delete(doc(db, "secrets", d.id));
+      await b.commit().catch(err => say(err.code));
+    };
+    return item((s.data()?.code || "?") + (d.data().used ? " (ja chuka)" : " (bacha hai)"), del);
+  }));
+  $("list").replaceChildren(...rows);
+  const used = snap.docs.filter(d => d.data().used).length;
+  $("stats").textContent = "Bache: " + (snap.size - used) + " | Ja chuke: " + used;
+}
+onAuthStateChanged(auth, user => {
+  $("authForm").hidden = !!user; $("panel").hidden = !user;
+  stops.forEach(f => f()); stops = [];
+  if (user) stops.push(onSnapshot(collection(db, "codes"), show, err => say("List nahi khuli: " + err.code)));
+});
+</script>
+</body>
+</html>
